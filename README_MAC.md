@@ -17,3 +17,6 @@ Nota: questa prima build include login, Home, Diretta, Film, Serie, player nativ
 ## Build 2
 - Compatibilità mantenuta con macOS 13.
 - Sostituiti i componenti ContentUnavailableView disponibili solo da macOS 14.
+
+
+Build 3: aggiunto CFBundleIdentifier e metadati bundle obbligatori per l’archiviazione macOS/Xcode Cloud.
