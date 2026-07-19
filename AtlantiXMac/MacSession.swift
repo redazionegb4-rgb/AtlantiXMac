@@ -23,24 +23,86 @@ final class MacSession: ObservableObject {
         username = defaults.string(forKey: "mac.username") ?? ""
         password = defaults.string(forKey: "mac.password") ?? ""
         baseURL = defaults.string(forKey: "mac.baseURL") ?? ""
-        isLoggedIn = !username.isEmpty && !password.isEmpty && !baseURL.isEmpty
-        if isLoggedIn { Task { await reloadAll() } }
+
+        let hasSavedSession = defaults.bool(forKey: "mac.hasSavedSession")
+        isLoggedIn = hasSavedSession && !username.isEmpty && !password.isEmpty
+
+        if isLoggedIn {
+            Task { await restoreSession() }
+        }
+    }
+
+    private func restoreSession() async {
+        do {
+            let config = try await APIClient.shared.fetchConfig()
+            guard config.enabled else { throw APIError.disabled(config.message) }
+            baseURL = config.dns.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            defaults.set(baseURL, forKey: "mac.baseURL")
+
+            let result = try await APIClient.shared.login(
+                baseURL: baseURL,
+                username: username,
+                password: password
+            )
+            guard result.userInfo?.auth == 1,
+                  (result.userInfo?.status ?? "").lowercased() == "active" else {
+                throw APIError.invalidCredentials
+            }
+
+            isLoggedIn = true
+            await reloadAll()
+        } catch {
+            // Come su iOS, se manca soltanto la connessione manteniamo la sessione salvata.
+            if let apiError = error as? APIError {
+                switch apiError {
+                case .invalidCredentials, .disabled(_), .activation(_):
+                    isLoggedIn = false
+                    defaults.set(false, forKey: "mac.hasSavedSession")
+                    errorMessage = apiError.localizedDescription
+                default:
+                    isLoggedIn = true
+                    errorMessage = nil
+                }
+            } else {
+                isLoggedIn = true
+                errorMessage = nil
+            }
+        }
     }
 
     func login() async {
-        guard !username.isEmpty, !password.isEmpty, !baseURL.isEmpty else {
-            errorMessage = "Inserisci server, username e password."
+        let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanUsername.isEmpty, !password.isEmpty else {
+            errorMessage = "Inserisci nome utente e password."
             return
         }
+
+        username = cleanUsername
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
+
         do {
-            let result = try await APIClient.shared.login(baseURL: normalizedBaseURL, username: username, password: password)
-            guard result.userInfo?.auth == 1 else { throw APIError.invalidCredentials }
+            let config = try await APIClient.shared.fetchConfig()
+            guard config.enabled else { throw APIError.disabled(config.message) }
+
+            let cleanBaseURL = config.dns.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let result = try await APIClient.shared.login(
+                baseURL: cleanBaseURL,
+                username: username,
+                password: password
+            )
+
+            guard result.userInfo?.auth == 1,
+                  (result.userInfo?.status ?? "").lowercased() == "active" else {
+                throw APIError.invalidCredentials
+            }
+
+            baseURL = cleanBaseURL
             defaults.set(username, forKey: "mac.username")
             defaults.set(password, forKey: "mac.password")
-            defaults.set(normalizedBaseURL, forKey: "mac.baseURL")
-            baseURL = normalizedBaseURL
+            defaults.set(baseURL, forKey: "mac.baseURL")
+            defaults.set(true, forKey: "mac.hasSavedSession")
             isLoggedIn = true
             await reloadAll()
         } catch {
@@ -52,6 +114,7 @@ final class MacSession: ObservableObject {
         defaults.removeObject(forKey: "mac.username")
         defaults.removeObject(forKey: "mac.password")
         defaults.removeObject(forKey: "mac.baseURL")
+        defaults.set(false, forKey: "mac.hasSavedSession")
         liveCategories = []; movieCategories = []; seriesCategories = []
         liveStreams = []; movies = []; series = []
         isLoggedIn = false

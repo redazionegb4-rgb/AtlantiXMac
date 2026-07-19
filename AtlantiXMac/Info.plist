@@ -5,7 +5,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>AtlantiX</string>
 	<key>CFBundleName</key>
-	<string>AtlantiXMac</string>
+	<string>AtlantiX</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>

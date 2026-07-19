@@ -11,10 +11,14 @@ struct LoginView: View {
                 Text("AtlantiX").font(.system(size: 38, weight: .bold))
                 Text("Accedi al tuo servizio IPTV").foregroundStyle(.secondary)
                 VStack(spacing: 14) {
-                    TextField("Server / Host", text: $session.baseURL)
                     TextField("Username", text: $session.username)
+                        .textContentType(.username)
                     SecureField("Password", text: $session.password)
-                }.textFieldStyle(.roundedBorder).frame(width: 420)
+                        .textContentType(.password)
+                        .onSubmit { Task { await session.login() } }
+                }
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 420)
                 Button { Task { await session.login() } } label: {
                     if session.isLoading { ProgressView().controlSize(.small) } else { Text("Accedi").frame(width: 180) }
                 }.buttonStyle(.borderedProminent).controlSize(.large)
