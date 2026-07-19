@@ -151,6 +151,19 @@ final class MacSession: ObservableObject {
         let ext = movie.containerExtension?.isEmpty == false ? movie.containerExtension! : "mp4"
         return URL(string: "\(normalizedBaseURL)/movie/\(username)/\(password)/\(movie.streamID).\(ext)")
     }
+
+    func episodeURL(for episode: Episode) -> URL? {
+        let ext = episode.containerExtension?.isEmpty == false ? episode.containerExtension! : "mp4"
+        return URL(string: "\(normalizedBaseURL)/series/\(username)/\(password)/\(episode.id).\(ext)")
+    }
+
+    func loadMovieInfo(_ movie: VODStream) async throws -> VODInfoResponse {
+        try await APIClient.shared.vodInfo(baseURL: normalizedBaseURL, username: username, password: password, vodID: movie.streamID)
+    }
+
+    func loadSeriesInfo(_ item: SeriesItem) async throws -> SeriesInfoResponse {
+        try await APIClient.shared.seriesInfo(baseURL: normalizedBaseURL, username: username, password: password, seriesID: item.seriesID)
+    }
 }
 
 enum SidebarSection: String, CaseIterable, Identifiable {
