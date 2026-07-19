@@ -35,10 +35,6 @@ struct SidebarView: View {
                 Text("Player per macOS").font(.caption).foregroundStyle(.secondary)
             }.padding(.vertical, 18).frame(maxWidth: .infinity)
         }
-        .safeAreaInset(edge: .bottom) {
-            Button("Impostazioni") { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
-                .buttonStyle(.plain).padding()
-        }
         .navigationTitle("AtlantiX")
     }
 }
@@ -52,6 +48,7 @@ struct DetailHostView: View {
         case .movies: MoviesView()
         case .series: SeriesView()
         case .downloads: DownloadsView()
+        case .settings: SettingsView()
         }
     }
 }

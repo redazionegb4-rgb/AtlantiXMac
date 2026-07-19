@@ -136,7 +136,19 @@ struct MovieDetailView: View {
                     if let cast = info?.info?.cast ?? movie.cast { DetailLine(label: "Cast", value: cast) }
                     if let director = info?.info?.director ?? movie.director { DetailLine(label: "Regia", value: director) }
                     if let url = session.movieURL(for: movie) {
-                        NavigationLink { PlayerView(title: movie.name, url: url) } label: { Label("Guarda ora", systemImage: "play.fill").frame(minWidth: 160) }.buttonStyle(.borderedProminent).controlSize(.large)
+                        HStack(spacing: 12) {
+                            NavigationLink { PlayerView(title: movie.name, url: url) } label: {
+                                Label("Guarda ora", systemImage: "play.fill").frame(minWidth: 150)
+                            }.buttonStyle(.borderedProminent).controlSize(.large)
+                            Button {
+                                session.downloads.start(title: movie.name, kind: .movie, remoteURL: url, artwork: info?.info?.movieImage ?? movie.streamIcon)
+                            } label: {
+                                Label(session.downloads.contains(remoteURL: url) ? "In download" : "Scarica", systemImage: "arrow.down.circle.fill")
+                            }.buttonStyle(.bordered).controlSize(.large)
+                              .disabled(session.downloads.contains(remoteURL: url))
+                        }
+                    } else {
+                        Label("Film non disponibile", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                     Spacer()
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -207,7 +219,15 @@ struct SeriesDetailView: View {
                             if let plot = episode.info?.plot { Text(plot).foregroundStyle(.secondary).lineLimit(2) }
                         }
                         Spacer()
-                        Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.purple)
+                        if let url = session.episodeURL(for: episode) {
+                            Button {
+                                session.downloads.start(title: "\(item.name) · S\(selectedSeason ?? "-") E\(episode.episodeNum) · \(episode.title)", kind: .episode, remoteURL: url, artwork: episode.info?.movieImage ?? item.cover)
+                            } label: {
+                                Image(systemName: session.downloads.contains(remoteURL: url) ? "checkmark.circle.fill" : "arrow.down.circle")
+                                    .font(.title2)
+                            }.buttonStyle(.plain).disabled(session.downloads.contains(remoteURL: url))
+                            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.purple)
+                        }
                     }.padding(.vertical, 6)
                 }
             }
@@ -218,7 +238,55 @@ struct SeriesDetailView: View {
 }
 
 struct DownloadsView: View {
-    var body: some View { EmptyStateView(title: "Download", systemImage: "arrow.down.circle", message: "La sezione download offline verrà collegata nella prossima build Mac.").navigationTitle("Download") }
+    @EnvironmentObject private var session: MacSession
+    @State private var filter: DownloadKind? = nil
+    private var items: [OfflineDownload] {
+        guard let filter else { return session.downloads.items }
+        return session.downloads.items.filter { $0.kind == filter }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Download").font(.largeTitle.bold())
+                    Text("Guarda film ed episodi anche senza connessione").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("Filtro", selection: $filter) {
+                    Text("Tutti").tag(DownloadKind?.none)
+                    Text("Film").tag(Optional(DownloadKind.movie))
+                    Text("Episodi").tag(Optional(DownloadKind.episode))
+                }.pickerStyle(.segmented).frame(width: 280)
+            }.padding(28)
+            Divider()
+            if items.isEmpty {
+                EmptyStateView(title: "Nessun download", systemImage: "arrow.down.circle", message: "Apri la scheda di un film o una serie e premi Scarica.")
+            } else {
+                List(items) { item in
+                    HStack(spacing: 16) {
+                        AsyncImage(url: URL(string: item.artwork ?? "")) { image in image.resizable().scaledToFill() } placeholder: { RoundedRectangle(cornerRadius: 10).fill(.purple.opacity(0.16)) }
+                            .frame(width: 92, height: 58).clipped().clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.title).font(.headline).lineLimit(2)
+                            if item.state == .downloading {
+                                ProgressView(value: item.progress).frame(maxWidth: 340)
+                                Text("Download in corso · \(Int(item.progress * 100))%").font(.caption).foregroundStyle(.secondary)
+                            } else if item.state == .completed {
+                                Label("Disponibile offline", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                            } else {
+                                Label(item.errorMessage ?? "Download non riuscito", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                            }
+                        }
+                        Spacer()
+                        if item.state == .completed, let localURL = item.localURL {
+                            NavigationLink { PlayerView(title: item.title, url: localURL) } label: { Label("Riproduci", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                        }
+                        Button(role: .destructive) { session.downloads.remove(item) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                    }.padding(.vertical, 8)
+                }
+            }
+        }.navigationTitle("Download")
+    }
 }
 
 struct EmptyStateView: View {
@@ -230,20 +298,89 @@ struct SettingsView: View {
     @EnvironmentObject private var session: MacSession
     @AppStorage("mac.autoplay") private var autoplay = true
     @AppStorage("mac.appearance") private var appearance = "Sistema"
+    @AppStorage("mac.cellularDownloads") private var allowMetered = false
     var body: some View {
-        Form {
-            Section("Riproduzione") { Toggle("Riproduzione automatica", isOn: $autoplay) }
-            Section("Aspetto") { Picker("Tema", selection: $appearance) { Text("Sistema").tag("Sistema"); Text("Chiaro").tag("Chiaro"); Text("Scuro").tag("Scuro") } }
-            Section("Account") { LabeledContent("Utente", value: session.username); Button("Esci dall’account", role: .destructive) { session.logout() } }
-        }.formStyle(.grouped).padding().navigationTitle("Impostazioni")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 18) {
+                    Image(systemName: "play.square.stack.fill").font(.system(size: 44)).foregroundStyle(.white, .purple)
+                    VStack(alignment: .leading) { Text("AtlantiX").font(.largeTitle.bold()); Text("Preferenze e account").foregroundStyle(.secondary) }
+                    Spacer()
+                    Text("v1.0 · Build 7").font(.caption).foregroundStyle(.secondary)
+                }.padding(24).background(LinearGradient(colors: [.purple.opacity(0.7), .indigo.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22))
+
+                SettingsCard(title: "Account", icon: "person.crop.circle.fill") {
+                    LabeledContent("Utente", value: session.username)
+                    LabeledContent("Stato", value: "Connesso")
+                    Divider()
+                    Button("Esci dall’account", role: .destructive) { session.logout() }
+                }
+                SettingsCard(title: "Riproduzione", icon: "play.circle.fill") {
+                    Toggle("Avvia automaticamente la riproduzione", isOn: $autoplay)
+                    Text("Il player verifica il collegamento prima di aprirlo, evitando chiusure improvvise.").font(.caption).foregroundStyle(.secondary)
+                }
+                SettingsCard(title: "Download", icon: "arrow.down.circle.fill") {
+                    Toggle("Consenti download su reti a consumo", isOn: $allowMetered)
+                    LabeledContent("Elementi salvati", value: session.downloads.items.filter { $0.state == .completed }.count.formatted())
+                    LabeledContent("Cartella", value: "Application Support/AtlantiX/Downloads")
+                }
+                SettingsCard(title: "Aspetto", icon: "circle.lefthalf.filled") {
+                    Picker("Tema", selection: $appearance) { Text("Sistema").tag("Sistema"); Text("Chiaro").tag("Chiaro"); Text("Scuro").tag("Scuro") }.pickerStyle(.segmented)
+                }
+            }.padding(28).frame(maxWidth: 760)
+        }.navigationTitle("Impostazioni")
+    }
+}
+
+struct SettingsCard<Content: View>: View {
+    let title: String
+    let icon: String
+    let content: Content
+    init(title: String, icon: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(title, systemImage: icon).font(.title2.bold()).foregroundStyle(.primary)
+            content
+        }.padding(22).frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
 struct PlayerView: View {
     let title: String; let url: URL
-    @State private var player: AVPlayer
-    init(title: String, url: URL) { self.title = title; self.url = url; _player = State(initialValue: AVPlayer(url: url)) }
-    var body: some View { VStack(spacing: 0) { VideoPlayer(player: player).onAppear { player.play() }.onDisappear { player.pause() }; HStack { Text(title).font(.headline); Spacer(); Button("Riproduci") { player.play() }; Button("Pausa") { player.pause() } }.padding() }.navigationTitle(title) }
+    @State private var player: AVPlayer?
+    @State private var errorText: String?
+    @State private var preparing = true
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Color.black
+                if let player { VideoPlayer(player: player) }
+                else if preparing { ProgressView("Preparazione del video…").tint(.white).foregroundStyle(.white) }
+                else { EmptyStateView(title: "Impossibile riprodurre", systemImage: "exclamationmark.triangle.fill", message: errorText ?? "Il collegamento video non è valido o il server non risponde.") }
+            }
+            HStack { Text(title).font(.headline).lineLimit(1); Spacer(); Button("Riproduci") { player?.play() }; Button("Pausa") { player?.pause() } }.padding()
+        }
+        .navigationTitle(title)
+        .task { await preparePlayer() }
+        .onDisappear { player?.pause(); player = nil }
+    }
+    @MainActor private func preparePlayer() async {
+        guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { preparing = false; errorText = "Indirizzo video non valido."; return }
+        let asset = AVURLAsset(url: url)
+        do {
+            let playable = try await asset.load(.isPlayable)
+            guard playable else { throw URLError(.cannotDecodeContentData) }
+            let newPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            player = newPlayer; preparing = false
+            if UserDefaults.standard.object(forKey: "mac.autoplay") as? Bool ?? true { newPlayer.play() }
+        } catch {
+            preparing = false; errorText = "Il contenuto non è disponibile: \(error.localizedDescription)"
+        }
+    }
 }
 
 struct PosterCard: View {

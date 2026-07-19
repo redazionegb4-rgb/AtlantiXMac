@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class MacSession: ObservableObject {
+    let downloads = DownloadManager()
     @Published var isLoggedIn = false
     @Published var isLoading = false
     @Published var errorMessage: String?
@@ -167,7 +168,7 @@ final class MacSession: ObservableObject {
 }
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case home = "Home", live = "Diretta", movies = "Film", series = "Serie", downloads = "Download"
+    case home = "Home", live = "Diretta", movies = "Film", series = "Serie", downloads = "Download", settings = "Impostazioni"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -176,6 +177,86 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .movies: return "film.fill"
         case .series: return "rectangle.stack.fill"
         case .downloads: return "arrow.down.circle.fill"
+        case .settings: return "gearshape.fill"
         }
     }
+}
+
+enum DownloadKind: String, Codable, Hashable { case movie = "Film", episode = "Episodio" }
+enum DownloadState: String, Codable, Hashable { case downloading, completed, failed }
+
+struct OfflineDownload: Identifiable, Codable, Equatable {
+    let id: UUID
+    let title: String
+    let kind: DownloadKind
+    let remoteURLString: String
+    let artwork: String?
+    var localFilename: String?
+    var progress: Double
+    var state: DownloadState
+    var errorMessage: String?
+    var localURL: URL? {
+        guard let localFilename else { return nil }
+        return DownloadManager.downloadsDirectory.appendingPathComponent(localFilename)
+    }
+}
+
+@MainActor
+final class DownloadManager: ObservableObject {
+    @Published private(set) var items: [OfflineDownload] = []
+    static let downloadsDirectory: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let folder = base.appendingPathComponent("AtlantiX/Downloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+    private let metadataURL = downloadsDirectory.appendingPathComponent("downloads.json")
+
+    init() { load() }
+
+    func contains(remoteURL: URL) -> Bool { items.contains { $0.remoteURLString == remoteURL.absoluteString && $0.state != .failed } }
+
+    func start(title: String, kind: DownloadKind, remoteURL: URL, artwork: String?) {
+        guard !contains(remoteURL: remoteURL) else { return }
+        let id = UUID()
+        let item = OfflineDownload(id: id, title: title, kind: kind, remoteURLString: remoteURL.absoluteString, artwork: artwork, localFilename: nil, progress: 0.05, state: .downloading, errorMessage: nil)
+        items.insert(item, at: 0); save()
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (temporaryURL, response) = try await URLSession.shared.download(from: remoteURL)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+                let ext = remoteURL.pathExtension.isEmpty ? "mp4" : remoteURL.pathExtension
+                let filename = "\(id.uuidString).\(ext)"
+                let destination = Self.downloadsDirectory.appendingPathComponent(filename)
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: temporaryURL, to: destination)
+                if let index = self.items.firstIndex(where: { $0.id == id }) {
+                    self.items[index].localFilename = filename; self.items[index].progress = 1; self.items[index].state = .completed; self.save()
+                }
+            } catch {
+                if let index = self.items.firstIndex(where: { $0.id == id }) {
+                    self.items[index].state = .failed; self.items[index].errorMessage = error.localizedDescription; self.save()
+                }
+            }
+            self.tasks[id] = nil
+        }
+    }
+
+    func remove(_ item: OfflineDownload) {
+        tasks[item.id]?.cancel(); tasks[item.id] = nil
+        if let url = item.localURL { try? FileManager.default.removeItem(at: url) }
+        items.removeAll { $0.id == item.id }; save()
+    }
+    private func load() {
+        guard let data = try? Data(contentsOf: metadataURL), let decoded = try? JSONDecoder().decode([OfflineDownload].self, from: data) else { return }
+        items = decoded.map { value in
+            var copy = value
+            if copy.state == .downloading { copy.state = .failed; copy.errorMessage = "Download interrotto. Eliminalo e riprova." }
+            if copy.state == .completed, let url = copy.localURL, !FileManager.default.fileExists(atPath: url.path) { copy.state = .failed; copy.errorMessage = "File offline non trovato." }
+            return copy
+        }
+    }
+    private func save() { if let data = try? JSONEncoder().encode(items) { try? data.write(to: metadataURL, options: .atomic) } }
 }
