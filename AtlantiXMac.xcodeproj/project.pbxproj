@@ -25,6 +25,7 @@
 		A025 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		A026 /* MainViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViews.swift; sourceTree = "<group>"; };
 		A027 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A028 /* AtlantiXMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AtlantiXMac.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,6 +65,7 @@
 				A025 /* RootView.swift */,
 				A026 /* MainViews.swift */,
 				A027 /* Assets.xcassets */,
+				A028 /* AtlantiXMac.entitlements */,
 			);
 			path = AtlantiXMac;
 			sourceTree = "<group>";
@@ -167,8 +169,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AtlantiXMac/AtlantiXMac.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				DEVELOPMENT_TEAM = B8SC92LPR5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AtlantiXMac/Info.plist;
@@ -188,8 +193,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AtlantiXMac/AtlantiXMac.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				DEVELOPMENT_TEAM = B8SC92LPR5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AtlantiXMac/Info.plist;
